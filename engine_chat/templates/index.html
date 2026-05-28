@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Engine Private Portal</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: #111216;
+            color: #ffffff;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+        .main-wrapper {
+            display: flex;
+            width: 90%;
+            max-width: 850px;
+            height: 85vh;
+            background-color: #1a1c23;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+        }
+        .sidebar {
+            width: 260px;
+            background-color: #16181e;
+            border-right: 1px solid #2c313c;
+            display: none;
+            flex-direction: column;
+        }
+        .sidebar-header {
+            padding: 18px;
+            background-color: #242731;
+            font-weight: bold;
+            font-size: 14px;
+            border-bottom: 1px solid #2c313c;
+            color: #3b82f6;
+        }
+        .user-item {
+            padding: 14px 18px;
+            cursor: pointer;
+            border-bottom: 1px solid #1f232b;
+            transition: 0.2s;
+            font-size: 14px;
+        }
+        .user-item:hover { background-color: #242731; }
+        .user-item.active { background-color: #3b82f6; font-weight: bold; }
+
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        .chat-header {
+            background-color: #242731;
+            padding: 18px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            border-bottom: 1px solid #2c313c;
+        }
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .message-bubble {
+            background-color: #242731;
+            padding: 10px 14px;
+            border-radius: 14px 14px 14px 2px;
+            max-width: 75%;
+            align-self: flex-start;
+            word-wrap: break-word;
+            font-size: 14px;
+        }
+        .message-bubble.my-msg {
+            background-color: #3b82f6;
+            align-self: flex-end;
+            border-radius: 14px 14px 2px 14px;
+        }
+        .chat-input-bar {
+            padding: 15px;
+            border-top: 1px solid #2c313c;
+            display: flex;
+            gap: 10px;
+            background-color: #1a1c23;
+        }
+        input {
+            flex: 1;
+            background-color: #242731;
+            border: 1px solid #2c313c;
+            color: white;
+            padding: 14px;
+            border-radius: 8px;
+            outline: none;
+            font-size: 14px;
+        }
+        button {
+            background-color: #3b82f6;
+            color: white;
+            border: none;
+            padding: 0 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        button:hover { background-color: #2563eb; }
+    </style>
+</head>
+<body>
+
+<div class="main-wrapper">
+    <div class="sidebar" id="admin-sidebar">
+        <div class="sidebar-header">👥 НОВЫЕ ДИАЛОГИ</div>
+        <div id="user-list-container"></div>
+    </div>
+
+    <div class="chat-area">
+        <div class="chat-header" id="chat-title">Загрузка...</div>
+        <div class="chat-messages" id="messages-container"></div>
+        <div class="chat-input-bar">
+            <input type="text" id="message-input" placeholder="Напишите сообщение...">
+            <button id="send-btn">Отправить</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const username = prompt("Введите ваш никнейм:") || "Пользователь";
+    const isAdmin = username.toLowerCase() === 'admin';
+
+    // ВСТАВЬТЕ СЮДА ВАШУ ССЫЛКУ ИЗ FIREBASE (обязательно добавьте /messages.json в конец!)
+    const FIREBASE_URL = "https://engine-6902b-default-rtdb.firebaseio.com/messages.json";
+
+    let currentActiveUser = null;
+    let loadedMessagesCount = 0;
+
+    if (isAdmin) {
+        document.getElementById('admin-sidebar').style.display = 'flex';
+        document.getElementById('chat-title').innerText = "Панель администратора. Выберите чат слева.";
+    } else {
+        document.getElementById('chat-title').innerText = `Чат поддержки. Вы вошли как: ${username}`;
+        currentActiveUser = "Admin";
+    }
+
+    function loadDataFromFirebase() {
+        fetch(FIREBASE_URL)
+            .then(res => res.json())
+            .then(data => {
+                if (!data) return;
+
+                // Переводим объект Firebase в плоский список сообщений
+                const allMessages = Object.values(data);
+
+                // 1. ЕСЛИ АДМИН: собираем список уникальных пользователей, кто писал
+                if (isAdmin) {
+                    const uniqueUsers = new Set();
+                    allMessages.forEach(msg => {
+                        if (msg.sender !== "Admin") uniqueUsers.add(msg.sender);
+                        if (msg.recipient !== "Admin") uniqueUsers.add(msg.recipient);
+                    });
+
+                    const container = document.getElementById('user-list-container');
+                    container.innerHTML = '';
+
+                    if (uniqueUsers.size === 0) {
+                        container.innerHTML = '<div style="color: #686c7a; padding: 15px; font-size: 13px;">Пока никто не написал...</div>';
+                    }
+
+                    uniqueUsers.forEach(user => {
+                        const div = document.createElement('div');
+                        div.classList.add('user-item');
+                        if (currentActiveUser === user) div.classList.add('active');
+                        div.innerText = `💬 Диалог: ${user}`;
+                        div.onclick = () => {
+                            currentActiveUser = user;
+                            loadedMessagesCount = 0;
+                            document.getElementById('chat-title').innerText = `Чат с пользователем: ${user}`;
+                            loadDataFromFirebase();
+                        };
+                        container.appendChild(div);
+                    });
+                }
+
+                // 2. ОТРИСОВКА СООБЩЕНИЙ ДЛЯ ТЕКУЩЕГО ДИАЛОГА
+                if (isAdmin && !currentActiveUser) return;
+                const partner = isAdmin ? currentActiveUser : "Admin";
+
+                const messagesContainer = document.getElementById('messages-container');
+                messagesContainer.innerHTML = '';
+
+                let currentChatCount = 0;
+                allMessages.forEach(msg => {
+                    if ((msg.sender === username && msg.recipient === partner) || (msg.sender === partner && msg.recipient === username)) {
+                        currentChatCount++;
+                        const bubble = document.createElement('div');
+                        bubble.classList.add('message-bubble');
+                        if (msg.sender === username) bubble.classList.add('my-msg');
+                        bubble.innerText = msg.text;
+                        messagesContainer.appendChild(bubble);
+                    }
+                });
+
+                if (currentChatCount > loadedMessagesCount) {
+                    loadedMessagesCount = currentChatCount;
+                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                }
+            });
+    }
+
+    function sendMessage() {
+        const input = document.getElementById('message-input');
+        const text = input.value.trim();
+        if (!text) return;
+
+        let partner = isAdmin ? currentActiveUser : "Admin";
+        if (!partner) { alert("Выберите пользователя из списка слева!"); return; }
+
+        fetch(FIREBASE_URL, {
+            method: 'POST',
+            body: JSON.stringify({ 'sender': username, 'recipient': partner, 'text': text })
+        })
+        .then(() => {
+            input.value = '';
+            loadDataFromFirebase();
+        });
+    }
+
+    document.getElementById('send-btn').onclick = sendMessage;
+    document.getElementById('message-input').onkeypress = (e) => { if (e.key === 'Enter') sendMessage(); };
+
+    // Запускаем автообновление каждую секунду
+    loadDataFromFirebase();
+    setInterval(loadDataFromFirebase, 1000);
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
